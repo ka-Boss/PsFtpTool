@@ -1,0 +1,4 @@
+# FTP sample（参照用。本番コマンドは commands/ 直下に .ftp を置く）
+remote
+cd /inbox
+ls

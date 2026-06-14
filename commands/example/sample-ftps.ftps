@@ -1,0 +1,4 @@
+# FTPS sample（参照用）
+remote
+cd /
+ls

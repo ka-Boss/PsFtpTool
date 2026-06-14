@@ -1,0 +1,12 @@
+# 実行時ログ（現場で生成）
+logs/
+*.log
+
+# OS / エディタ
+.DS_Store
+Thumbs.db
+.vscode/
+*.swp
+
+# 一時ファイル
+.tmp-*

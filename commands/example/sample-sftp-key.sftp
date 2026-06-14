@@ -1,0 +1,4 @@
+# SFTP private key sample（参照用）
+remote
+cd /data/inbox
+ls

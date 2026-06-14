@@ -1,0 +1,100 @@
+{
+  "_comment": "【本番用】PsFtpTool が読み込む設定。接続先は profiles、処理は commands、ログは logging を編集する。",
+  "_comment_defaultProfile": "profiles のキー名。commands で profile 省略時にも使われる既定の接続先。",
+  "_comment_defaultCommand": "commands のキー名。PsFtpTool.ps1 の -CommandName 省略時に実行するジョブ。",
+  "defaultProfile": "ftp-sample",
+  "defaultCommand": "sample-ftp",
+  "_comment_logging": "ログ設定。directory は相対（パッケージルート基準）または絶対パス（例: D:/logs/PsFtpTool）。",
+  "logging": {
+    "_comment": "画面とファイルの両方に出力。pattern でファイル名を切り替える。",
+    "_comment_directory": "ログフォルダ。相対または絶対パス。",
+    "_comment_pattern": "none=psftptool.log（固定） / day=psftptool_yyyyMMdd.log（日次） / daytime=psftptool_yyyyMMddHHmmssfff.log（実行ごと）",
+    "_comment_prefix": "ログファイル名の接頭辞。既定は psftptool。",
+    "directory": "logs",
+    "pattern": "day",
+    "prefix": "psftptool"
+  },
+  "_comment_profiles": "接続先定義。同梱サンプルは *-sample で統一。現場では ftp-dev / ftps-stg / ftps-prod など環境名で追加（config/example/ 参照）。",
+  "profiles": {
+    "ftp-sample": {
+      "_comment": "【参照】FTP 平文の設定例。passwordEnv で環境変数からパスワード取得。",
+      "protocol": "ftp",
+      "host": "ftp.example.com",
+      "port": 21,
+      "username": "myuser",
+      "passive": true,
+      "sessionName": "Default",
+      "passwordEnv": "PSFTPTOOL_FTP_PASSWORD"
+    },
+    "ftps-sample": {
+      "_comment": "【参照】FTPS 設定例。本番は ftps-prod、検証は ftps-stg など別名で追加する。",
+      "protocol": "ftps",
+      "host": "ftps.example.com",
+      "port": 21,
+      "username": "ftpsuser",
+      "passive": true,
+      "sessionName": "Ftps",
+      "passwordEnv": "PSFTPTOOL_FTPS_PASSWORD",
+      "tls": {
+        "mode": "explicit",
+        "validateCertificate": true
+      }
+    },
+    "sftp-password-sample": {
+      "_comment": "【参照】SFTP パスワード認証の設定例。",
+      "protocol": "sftp",
+      "host": "sftp.example.com",
+      "port": 22,
+      "username": "sftpuser",
+      "sessionName": "SftpPassword",
+      "passwordEnv": "PSFTPTOOL_SFTP_PASSWORD",
+      "auth": {
+        "type": "password"
+      }
+    },
+    "sftp-key-sample": {
+      "_comment": "【参照】SFTP 秘密鍵認証の設定例。",
+      "protocol": "sftp",
+      "host": "sftp.example.com",
+      "port": 22,
+      "username": "deploy",
+      "sessionName": "SftpKey",
+      "auth": {
+        "type": "privateKey",
+        "keyPath": "C:/keys/deploy.pem",
+        "passphraseEnv": "PSFTPTOOL_KEY_PASSPHRASE"
+      }
+    }
+  },
+  "_comment_commands": "実行ジョブの登録。scripts 配列で記載（1件でも配列推奨。上から順に実行）。",
+  "commands": {
+    "sample-ftp": {
+      "_comment": "FTP サンプル（commands/example/ 参照）",
+      "scripts": [
+        "commands/example/sample-ftp.ftp"
+      ],
+      "profile": "ftp-sample"
+    },
+    "sample-ftps": {
+      "_comment": "FTPS サンプル（接続は未実装）",
+      "scripts": [
+        "commands/example/sample-ftps.ftps"
+      ],
+      "profile": "ftps-sample"
+    },
+    "sample-sftp-password": {
+      "_comment": "SFTP パスワード認証サンプル（接続は未実装）",
+      "scripts": [
+        "commands/example/sample-sftp-password.sftp"
+      ],
+      "profile": "sftp-password-sample"
+    },
+    "sample-sftp-key": {
+      "_comment": "SFTP 秘密鍵認証サンプル（接続は未実装）",
+      "scripts": [
+        "commands/example/sample-sftp-key.sftp"
+      ],
+      "profile": "sftp-key-sample"
+    }
+  }
+}

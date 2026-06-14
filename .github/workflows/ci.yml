@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  validate:
+    strategy:
+      matrix:
+        pwsh: ['5.1', '7']
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Import module (Windows PowerShell 5.1)
+        if: matrix.pwsh == '5.1'
+        shell: powershell
+        run: |
+          Import-Module .\PsFtpTool.psd1 -Force
+          (Get-Module PsFtpTool).Version.ToString()
+          Get-Command Invoke-FtpCommand | Select-Object -ExpandProperty Name
+          $config = Get-FtpConfig -Path .\config\psftptool-config.json
+          if ($config.Profiles.Count -lt 1) { throw 'No profiles in config' }
+
+      - name: Import module (PowerShell 7)
+        if: matrix.pwsh == '7'
+        shell: pwsh
+        run: |
+          Import-Module .\PsFtpTool.psd1 -Force
+          (Get-Module PsFtpTool).Version.ToString()
+          Get-Command Invoke-FtpCommand | Select-Object -ExpandProperty Name
+          $config = Get-FtpConfig -Path .\config\psftptool-config.json
+          if ($config.Profiles.Count -lt 1) { throw 'No profiles in config' }

@@ -1,0 +1,76 @@
+{
+  "_comment": "【参照用】PsFtpTool は読み込みません。各ブロックの用途と書き方の参考。",
+  "_comment_defaultProfile": "既定の接続先（profiles のキー名）",
+  "_comment_defaultCommand": "既定のジョブ（commands のキー名）",
+  "defaultProfile": "ftp-dev",
+  "defaultCommand": "sample-ftp",
+  "_comment_logging": "logging ブロックの例。directory に絶対パスも指定可。",
+  "logging": {
+    "_comment": "pattern の3パターン",
+    "_comment_none": "none … logs/psftptool.log（常に同じファイルへ追記）",
+    "_comment_day": "day … logs/psftptool_20260614.log（日ごとにファイル分割）",
+    "_comment_daytime": "daytime … logs/psftptool_20260614103000123.log（実行ごとに新規ファイル）",
+    "directory": "D:/logs/PsFtpTool",
+    "pattern": "daytime",
+    "prefix": "psftptool"
+  },
+  "_comment_profiles": "接続先。環境ごとにキーを分ける（dev / stg / prod）。",
+  "profiles": {
+    "ftp-dev": {
+      "_comment": "開発環境 FTP",
+      "protocol": "ftp",
+      "host": "ftp-dev.example.com",
+      "port": 21,
+      "username": "myuser",
+      "passive": true,
+      "sessionName": "Default",
+      "passwordEnv": "PSFTPTOOL_FTP_PASSWORD"
+    },
+    "ftps-stg": {
+      "_comment": "検証環境 FTPS",
+      "protocol": "ftps",
+      "host": "ftps-stg.example.com",
+      "port": 21,
+      "username": "ftpsuser",
+      "passive": true,
+      "sessionName": "FtpsStg",
+      "passwordEnv": "PSFTPTOOL_FTPS_STG_PASSWORD",
+      "tls": {
+        "mode": "explicit",
+        "validateCertificate": true
+      }
+    },
+    "ftps-prod": {
+      "_comment": "本番環境 FTPS",
+      "protocol": "ftps",
+      "host": "ftps-prod.example.com",
+      "port": 21,
+      "username": "ftpsuser",
+      "passive": true,
+      "sessionName": "FtpsProd",
+      "passwordEnv": "PSFTPTOOL_FTPS_PROD_PASSWORD",
+      "tls": {
+        "mode": "explicit",
+        "validateCertificate": true
+      }
+    }
+  },
+  "_comment_commands": "ジョブ登録。本番用は commands/ 直下の .ftp を指す。",
+  "commands": {
+    "my-job": {
+      "_comment": "本番ジョブの例（1件でも scripts 配列で記載）",
+      "scripts": [
+        "commands/my-job.ftp"
+      ],
+      "profile": "ftp-dev"
+    },
+    "daily": {
+      "_comment": "複数コマンドファイルを順実行する例",
+      "scripts": [
+        "commands/step1.ftp",
+        "commands/step2.ftp"
+      ],
+      "profile": "ftp-dev"
+    }
+  }
+}
