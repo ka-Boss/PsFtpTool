@@ -76,21 +76,21 @@
       "profile": "ftp-sample"
     },
     "sample-ftps": {
-      "_comment": "FTPS サンプル（接続は未実装）",
+      "_comment": "FTPS サンプル（commands/example/ 参照）",
       "scripts": [
         "commands/example/sample-ftps.ftps"
       ],
       "profile": "ftps-sample"
     },
     "sample-sftp-password": {
-      "_comment": "SFTP パスワード認証サンプル（接続は未実装）",
+      "_comment": "SFTP パスワード認証サンプル（commands/example/ 参照）",
       "scripts": [
         "commands/example/sample-sftp-password.sftp"
       ],
       "profile": "sftp-password-sample"
     },
     "sample-sftp-key": {
-      "_comment": "SFTP 秘密鍵認証サンプル（接続は未実装）",
+      "_comment": "SFTP 秘密鍵認証サンプル（commands/example/ 参照）",
       "scripts": [
         "commands/example/sample-sftp-key.sftp"
       ],

@@ -28,7 +28,7 @@ function Test-FtpScriptLocalPath {
 
 function Resolve-FtpScriptRemotePath {
     param(
-        [FtpClient]$Client,
+        [object]$Client,
         [string]$Path
     )
 
@@ -107,7 +107,7 @@ function Set-FtpScriptLocalDirectory {
 
 function Set-FtpScriptRemoteDirectory {
     param(
-        [FtpClient]$Client,
+        [object]$Client,
         [string]$Path
     )
 
@@ -124,7 +124,7 @@ function Set-FtpScriptRemoteDirectory {
 
 function Get-FtpScriptRemoteFiles {
     param(
-        [FtpClient]$Client,
+        [object]$Client,
         [string]$Pattern = '*'
     )
 
@@ -153,7 +153,7 @@ function Invoke-FtpScriptLocalLine {
 
 function Invoke-FtpScriptRemoteLine {
     param(
-        [FtpClient]$Client,
+        [object]$Client,
         [string]$SessionName,
         [string]$Line
     )
@@ -257,7 +257,7 @@ function Invoke-FtpScriptRemoteLine {
 
 function Invoke-FtpScriptLegacyLine {
     param(
-        [FtpClient]$Client,
+        [object]$Client,
         [string]$SessionName,
         [string]$Line
     )
@@ -288,7 +288,7 @@ function Invoke-FtpScriptLegacyLine {
 
 function Invoke-FtpScriptParsedLine {
     param(
-        [FtpClient]$Client,
+        [object]$Client,
         [string]$SessionName,
         [string]$Context,
         [string]$Line

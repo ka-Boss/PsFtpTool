@@ -1,63 +1,163 @@
 # PsFtpTool — PowerShell FTP Tool
 
-ポータブルな **PowerShell FTP ツール** です。  
-**Version 0.9.0** / **Kaboss**
+config とコマンドファイルでファイル転送を自動化する、PowerShell 製の FTP ツールです。  
+FTP / FTPS / SFTP（パスワード・鍵認証）に対応しています。
+
+**Version 0.9.0** · **Kaboss** · [MIT License](LICENSE)
 
 | 項目 | 内容 |
 |------|------|
-| 推奨 | **Windows PowerShell 5.x**（タスクスケジューラ・既存サーバー向け） |
-| 対応 | **PowerShell 7.x** でも動作（`pwsh` から同じように実行可） |
+| 推奨 | Windows PowerShell 5.x |
+| 対応 | PowerShell 7.x |
 | 要件 | PowerShell 5.1 以上 |
 
-- **config（JSON）** … 接続先などの環境設定・どのコマンドを実行するか
-- **commands** … プロトコル別拡張子（`.ftp` / `.ftps` / `.sftp`）でコマンドを書く
+## 特徴
+
+- **インストール不要** — フォルダコピーで動作。`PSModulePath` 不要
+- **config + commands** — 接続先は JSON、処理は `.ftp` 等で定義
+- **コマンド DSL** — `local` / `remote` ブロックでローカルとサーバーを分離
+- **`onempty skip`** — 0 件時に同一スクリプト内の後続行をスキップし、終了コード `1` を返す
+- **`scripts` 配列** — 複数コマンドファイルを 1 接続で順実行
+- **ログ** — 画面 + ファイル。日次 / 実行ごとのファイル名に対応
+- **パスワードは環境変数** — config に平文で書かない
+
+## 入手方法
+
+```powershell
+git clone https://github.com/ka-Boss/PsFtpTool.git
+cd PsFtpTool
+```
+
+[Releases](https://github.com/ka-Boss/PsFtpTool/releases) から zip を取得しても利用できます。
+
+## 事前準備
+
+初回実行前に、使うプロトコルに応じて以下を用意してください。
+
+### 共通（すべてのプロトコル）
+
+| 項目 | 内容 |
+|------|------|
+| 実行環境 | Windows PowerShell 5.1 以上（5.x 推奨、7.x 可） |
+| 配布物 | フォルダ一式をそのまま配置（`PsFtpTool.ps1` から相対パスで参照） |
+| config | `config\psftptool-config.json` の `host` / `username` / 実行コマンド登録を編集 |
+| 認証情報 | パスワードは **環境変数** で渡す（`passwordEnv` / `passphraseEnv`）。config に平文で書かない |
+| ローカルフォルダ | コマンドファイルの `local` ブロックで使う取得先・送信元フォルダを作成 |
+| ネットワーク | 接続先ホスト・ポートへ到達できること（FW / プロキシの許可） |
+
+タスクスケジューラやバッチから実行する場合も、**実行前に環境変数を設定**してください。
+
+```powershell
+# 例: 実行前に環境変数を設定
+$env:PSFTPTOOL_FTP_PASSWORD = 'your-password'
+.\PsFtpTool.ps1 -CommandName my-job
+```
+
+### プロトコル別
+
+| プロトコル | 標準機能のみで動作 | 追加の事前準備 |
+|-----------|-------------------|----------------|
+| **FTP** | はい | 特になし（追加 DLL 不要） |
+| **FTPS** | はい | 特になし（追加 DLL 不要）。TLS 設定と証明書の確認（下記） |
+| **SFTP** | **いいえ** | `Private\lib\` の DLL が必須。認証方式に応じた準備（下記） |
+
+#### FTP
+
+- `passwordEnv` で指定した環境変数にパスワードを設定
+- パッシブモード（`passive: true`）の場合、データ用ポートの FW 開放が必要なことがある
+
+#### FTPS
+
+- `passwordEnv` で指定した環境変数にパスワードを設定
+- `tls.mode` をサーバー仕様に合わせる（`explicit` = ポート 21、`implicit` = ポート 990）
+- 自己署名証明書などで接続エラーになる場合は `tls.validateCertificate: false` を検討
+
+#### SFTP
+
+PowerShell / .NET 標準だけでは SFTP に接続できないため、**同梱 DLL が必要**です。  
+`Private\lib\` を削除・欠落させないでください（zip / git から取得した一式をそのまま使う）。
+
+```
+Private/lib/
+  Renci.SshNet.dll
+  BouncyCastle.Cryptography.dll
+  Microsoft.Bcl.AsyncInterfaces.dll
+  System.Formats.Asn1.dll
+```
+
+再配布する場合は [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) も同梱してください（MIT ライセンスの著作権表示義務）。
+
+**パスワード認証**（`auth.type: password`）
+
+- `passwordEnv` で指定した環境変数にパスワードを設定
+
+**秘密鍵認証**（`auth.type: privateKey`）
+
+- `keyPath` に OpenSSH 形式の秘密鍵（`.pem` 等）を配置し、実行ユーザーから読み取れるパスを指定
+- 鍵にパスフレーズがある場合は `passphraseEnv` で環境変数を設定（不要なら省略可）
+
+```powershell
+# SFTP パスワード認証の例
+$env:PSFTPTOOL_SFTP_PASSWORD = 'your-password'
+.\PsFtpTool.ps1 -CommandName sample-sftp-password
+
+# SFTP 秘密鍵認証の例
+$env:PSFTPTOOL_KEY_PASSPHRASE = 'key-passphrase'   # パスフレーズなしの鍵なら不要
+.\PsFtpTool.ps1 -CommandName sample-sftp-key
+```
 
 ## クイックスタート
 
 ```powershell
-# config\psftptool-config.json の host / username を編集
+# 1. config\psftptool-config.json の host / username を編集
+# 2. パスワードを環境変数で設定
 $env:PSFTPTOOL_FTP_PASSWORD = 'your-password'
+
+# 3. 実行
 .\PsFtpTool.ps1 -CommandName sample-ftp
 ```
 
-| 場所 | 用途 |
+## フォルダ構成
+
+```
+PsFtpTool/
+  PsFtpTool.ps1              # 実行入口
+  PsFtpTool.psd1 / .psm1     # モジュール本体（編集不要）
+  Private/
+    lib/                     # SFTP 用 DLL（削除しない）
+  config/
+    psftptool-config.json    # 本番用設定（編集する）
+    example/                 # 設定の参考
+  commands/
+    *.ftp                    # 本番コマンド（ここに置く）
+    example/                 # コマンドの参考
+  logs/                      # 実行時ログ（自動生成）
+```
+
+| 編集する | 編集しない |
+|----------|--------------|
+| `config\psftptool-config.json` | `PsFtpTool.ps1` / `.psm1` / `Private\` |
+| `commands\*.ftp` 等 | `config\example\` / `commands\example\` |
+
+## 設計
+
+| 役割 | 場所 |
 |------|------|
-| `config\psftptool-config.json` | **現場で編集する本番用**（PsFtpTool が読み込む） |
-| `config\example\` | 設定の書き方の参考（読み込まれない） |
-| `commands\` | 本番のコマンドファイル（`.ftp` 等） |
-| `commands\example\` | コマンドの書き方の参考（読み込まれない） |
+| 接続先・実行コマンド登録 | `config\psftptool-config.json` |
+| FTP 操作の定義 | `commands\*.ftp`（`.ftps` / `.sftp`） |
+| 実行 | `.\PsFtpTool.ps1 -CommandName <名前>` |
 
-コピー作業は不要です。`psftptool-config.json` を直接編集し、本番コマンドは `commands\` 直下に置きます。
+現場で直すのは **config と commands** だけです。
 
-## コマンドファイルの書き方
+## コマンドファイル
 
-拡張子でプロトコルがわかります。`local` / `remote` ブロックで **ローカルとサーバーを分けて** 書きます。
+拡張子でプロトコルを表します（FTP / FTPS / SFTP 対応）。
 
-| 拡張子 | プロトコル | 例 |
-|--------|------------|-----|
-| `.ftp` | FTP（平文） | `commands/example/sample-ftp.ftp` |
-| `.ftps` | FTPS（TLS） | `commands/example/sample-ftps.ftps` |
-| `.sftp` | SFTP | `commands/example/sample-sftp-password.sftp` |
-
-```
-# コメント行（# で始まる）
-
-local
-cd ./local          # ローカル（自分の PC）のフォルダへ
-
-remote
-cd /inbox           # リモート（サーバー）のフォルダへ
-get *.txt           # ダウンロード
-move *.txt ./bk     # リモート上で移動（mv でも可）
-rm *.txt            # リモート上で削除
-ls                  # 一覧表示
-put *.csv           # アップロード
-```
-
-`local` または `remote` だけの行は **モード切替** です。  
-その下の `cd` / `get` / `ls` などは、そのモードの操作として解釈されます。
-
-### 運用例
+| 拡張子 | プロトコル |
+|--------|------------|
+| `.ftp` | FTP（平文） |
+| `.ftps` | FTPS（TLS） |
+| `.sftp` | SFTP（SSH） |
 
 ```
 local
@@ -69,89 +169,100 @@ get *.txt onempty skip
 move *.txt /BK
 ```
 
-`commands\my-job.ftp` として保存し、config に登録して使います。
+| コマンド | 説明 |
+|----------|------|
+| `cd` | フォルダ移動（`local` / `remote` ブロック内） |
+| `ls` | 一覧 |
+| `get` / `put` | ダウンロード / アップロード |
+| `move` / `mv` | リモート移動 |
+| `rm` | リモート削除 |
 
-```powershell
-.\PsFtpTool.ps1 -CommandName my-job
+`*.txt` などのワイルドカードが使えます。`onempty` はコマンド行の末尾、または単独行で指定します。
+
+| 指定 | 0 件時の動作 | 終了コード |
+|------|-------------|-----------|
+| `onempty skip` | 同一スクリプト内の残り行をスキップ | `1` |
+| `onempty error` | エラー終了 | `-1` |
+| `onempty continue` | ログを出して続行 | `0` |
+
+例: `get *.txt onempty skip`
+
+## config
+
+### profiles（接続先）
+
+プロファイル名は環境ごとに分けます（例: `ftp-dev` / `ftp-stg` / `ftp-prod`）。  
+同梱サンプルは `*-sample` です。書き方の参考は `config\example\` を見てください。
+
+パスワードは `passwordEnv` で環境変数を指定します。
+
+```json
+"ftp-dev": {
+  "protocol": "ftp",
+  "host": "ftp.example.com",
+  "username": "myuser",
+  "passive": true,
+  "passwordEnv": "PSFTPTOOL_FTP_PASSWORD"
+}
 ```
 
-### コマンド一覧
-
-| ブロック | コマンド | 説明 | 例 |
-|----------|----------|------|-----|
-| `local` | `cd <path>` | ローカルフォルダへ移動 | `cd ./files` |
-| `remote` | `cd <path>` | リモートフォルダへ移動 | `cd /inbox` |
-| `remote` | `ls [path]` | 一覧 | `ls` |
-| `remote` | `get <pattern>` | ダウンロード | `get *.txt` |
-| `remote` | `put <pattern>` | アップロード | `put *.csv` |
-| `remote` | `move` / `mv` | リモート上で移動 | `move *.txt ./bk` |
-| `remote` | `rm` | リモート上で削除 | `rm *.txt` |
-
-### ファイルが無いときの制御（`onempty`）
-
-`ls` / `get` / `move` / `rm` で **ファイルが0件** のとき、後続をどうするか指定できます。
-
-| 指定 | 動作 |
-|------|------|
-| `onempty skip` | 後続 FTP コマンドをスキップし、終了コード `1` |
-| `onempty error` | エラーで停止 |
-| 省略 | これまで通り続行（メッセージのみ） |
-
-**同じ行に付ける（推奨）**
-
-```
-remote
-cd /inbox
-ls onempty skip
-get *.txt
-move *.txt /BK
+```json
+"ftps-dev": {
+  "protocol": "ftps",
+  "host": "ftps.example.com",
+  "username": "ftpsuser",
+  "passive": true,
+  "passwordEnv": "PSFTPTOOL_FTPS_PASSWORD",
+  "tls": {
+    "mode": "explicit",
+    "validateCertificate": true
+  }
+}
 ```
 
-`ls` でファイルが0件なら `get` / `move` は実行されません。
-
-**パターン指定で判定（`*.txt` だけ見たい場合）**
-
-```
-remote
-cd /inbox
-get *.txt onempty skip
-move *.txt /BK
-```
-
-**前のコマンドのあとに別行で書く**
-
-```
-remote
-cd /inbox
-ls
-onempty skip
-get *.txt
+```json
+"sftp-password-dev": {
+  "protocol": "sftp",
+  "host": "sftp.example.com",
+  "username": "sftpuser",
+  "passwordEnv": "PSFTPTOOL_SFTP_PASSWORD",
+  "auth": {
+    "type": "password"
+  }
+}
 ```
 
-`*.txt` のようなワイルドカードが使えます。
+```json
+"sftp-key-dev": {
+  "protocol": "sftp",
+  "host": "sftp.example.com",
+  "username": "deploy",
+  "auth": {
+    "type": "privateKey",
+    "keyPath": "C:/keys/deploy.pem",
+    "passphraseEnv": "PSFTPTOOL_KEY_PASSPHRASE"
+  }
+}
+```
 
-### WinSCP との対応
+FTPS の `tls.mode` は `explicit`（既定）または `implicit`（ポート 990）。  
+SFTP の `auth.type` は `password` または `privateKey` です。
 
-| WinSCP | PsFtpTool |
-|--------|------|
-| `lcd C:\work\get` | `local` → `cd ./get` |
-| `cd /inbox` | `remote` → `cd /inbox` |
-| `get *.txt` | `get *.txt`（`remote` ブロック内） |
-| `mv *.txt /BK` | `move *.txt /BK` |
+### commands（実行コマンド）
 
-旧形式（`remote /inbox` を1行で書く等）も引き続き動きます。
+**1 件でも `scripts` 配列**で書くことを推奨します。
 
-## ログと終了コード
+```json
+"my-job": {
+  "profile": "ftp-dev",
+  "scripts": [
+    "commands/fetch.ftp",
+    "commands/archive.ftp"
+  ]
+}
+```
 
-### ログレベル
-
-| レベル | 用途 | 例 |
-|--------|------|-----|
-| `INFO` | 通常処理 | 接続、ファイル取得、スキップ |
-| `WARN` | 警告 | マッチなし、プロトコル不一致 |
-| `ERROR` | エラー | 接続失敗、コマンド失敗 |
-
-ログは **画面** と **ファイル** の両方に出力されます。
+### logging（ログ）
 
 ```json
 "logging": {
@@ -161,501 +272,85 @@ get *.txt
 }
 ```
 
-| 項目 | 説明 |
-|------|------|
-| `directory` | ログフォルダ。相対（パッケージルート基準）または **絶対パス**（例: `D:/logs/PsFtpTool`） |
-| `pattern` | ファイル名の付け方（下表） |
-| `prefix` | ファイル名の接頭辞（既定 `psftptool`） |
+| pattern | ファイル例 |
+|---------|------------|
+| `none` | `psftptool.log` |
+| `day` | `psftptool_20260614.log` |
+| `daytime` | `psftptool_20260614103000123.log` |
 
-| pattern | 出力ファイル例 |
-|---------|----------------|
-| `none`（`non` も可） | `psftptool.log`（固定・追記） |
-| `day` | `psftptool_20260614.log`（日次） |
-| `daytime` | `psftptool_20260614103000123.log`（実行ごと） |
+`directory` は相対パスまたは絶対パス（例: `D:/logs/PsFtpTool`）です。
 
-旧形式 `"path": "logs/psftptool.log"` も引き続き利用できます（`none` 相当）。
+## 戻り値（終了コード）
 
-config 内の `_comment` キーは説明用です。PsFtpTool は読み込みません。
-
-### ログ出力例
-
-```
-[2026-06-14 10:00:01.123] [INFO] Connected session 'Default' to ftp.example.com:21 (passive=True)
-[2026-06-14 10:00:01.456] [INFO] Script line 3: cd /inbox
-[2026-06-14 10:00:01.789] [INFO] get: 2 file(s) matching '*.txt'
-[2026-06-14 10:00:02.012] [INFO] Downloaded '/inbox/a.txt' -> '.\a.txt' (1024 bytes)
-[2026-06-14 10:00:02.100] [INFO] onempty skip: no files found, skipping remaining commands.
-[2026-06-14 10:00:02.200] [WARN] get: no files matching '*.txt' in /inbox
-[2026-06-14 10:00:02.300] [ERROR] FTP command failed at line 5: ...
-```
-
-### 終了コード
-
-| コード | 意味 | 取り込み処理など後続 |
-|--------|------|----------------------|
-| `0` | 正常（ファイルあり） | 実行する |
-| `1` | 対象ファイルなし（`onempty skip`） | **スキップする** |
-| `-1` | 異常（ERROR） | 停止する |
+`PsFtpTool.ps1` は処理結果を **整数の終了コード** で返します。バッチやタスクスケジューラからは `$LASTEXITCODE` で参照します。
 
 ```powershell
 .\PsFtpTool.ps1 -CommandName my-job
+Write-Host "exit code = $LASTEXITCODE"
+```
+
+モジュールから直接呼ぶ場合は、`Invoke-FtpCommand` の戻り値（または `Get-FtpExitCode`）が同じ意味です。
+
+```powershell
+Import-Module .\PsFtpTool.psd1 -Force
+$code = Invoke-FtpCommand -CommandName my-job
+# $code と Get-FtpExitCode は同じ
+```
+
+### 終了コード一覧
+
+| コード | 意味 | 典型例 |
+|--------|------|--------|
+| `0` | 正常終了 | ファイル取得・送信成功、または `onempty continue` で 0 件 |
+| `1` | 対象なし（正常系の空振り） | `get *.txt onempty skip` でマッチ 0 件 |
+| `-1` | エラー | 接続失敗、認証失敗、コマンド失敗、`onempty error` |
+
+エラー（`-1`）がある場合は、対象なし（`1`）より **`-1` が優先**されます。
+
+### `scripts` 配列との関係
+
+| 終了コード | 同一実行コマンド内の後続 `.ftp` 等 | 呼び出し元での想定 |
+|-----------|-------------------------------|-------------------|
+| `0` | 次のスクリプトを実行 | 後続処理（取り込みなど）を実行 |
+| `1` | **次のスクリプトを実行**（`1` では打ち切らない） | 後続処理をスキップ |
+| `-1` | **次のスクリプトは実行しない** | 異常終了として扱う |
+
+`onempty skip` が同一ファイル内で発動した場合は、そのファイルの **残り行だけ** がスキップされます。
+
+### バッチ連携の例
+
+| コード | 後続処理（取り込みなど） |
+|--------|--------------------------|
+| `0` | 実行する |
+| `1` | スキップ |
+| `-1` | 停止 |
+
+```powershell
+.\PsFtpTool.ps1 -CommandName my-job
+
 switch ($LASTEXITCODE) {
-    0 { .\import.ps1 }      # 取得あり → 取り込み
-    1 { }                  # 0件 → 取り込みスキップ
+    0 { .\import.ps1 }
+    1 { }   # 0 件 → 取り込みしない
     default { exit $LASTEXITCODE }
 }
 ```
 
-`onempty skip` を使うと、FTP スクリプト内の後続コマンドに加え、**終了コード 1** でバッチ側の取り込みも止められます。
-
-### 複数コマンドファイルを順に実行
-
-`commands` には **`scripts` 配列** で記載します。**1件でも配列**にしておくと、あとからファイルを足すとき分かりやすいです。
-
-```json
-"commands": {
-  "my-job": {
-    "profile": "ftp-stg",
-    "scripts": [
-      "commands/fetch.ftp"
-    ]
-  },
-  "daily": {
-    "profile": "ftp-stg",
-    "scripts": [
-      "commands/fetch.ftp",
-      "commands/archive.ftp"
-    ]
-  }
-}
-```
-
-```powershell
-.\PsFtpTool.ps1 -CommandName daily
-```
-
-| 方法 | 用途 |
-|------|------|
-| `scripts` 配列 | 実行順の制御（1件でも推奨） |
-| `script`（単数） | 旧形式。動作するが非推奨 |
-| `PsFtpTool.ps1` を2回 | 接続ごと分けたいとき |
-| 1つの `.ftp` にまとめる | 単純な連続処理 |
-
-## プロトコル別サンプル
-
-| コマンド名 | ファイル | プロトコル | 状態 |
-|------------|----------|------------|------|
-| `sample-ftp` | `commands/example/sample-ftp.ftp` | FTP | **動作可** |
-| `sample-ftps` | `commands/example/sample-ftps.ftps` | FTPS | 設定サンプルのみ |
-| `sample-sftp-password` | `commands/example/sample-sftp-password.sftp` | SFTP | 設定サンプルのみ |
-| `sample-sftp-key` | `commands/example/sample-sftp-key.sftp` | SFTP | 設定サンプルのみ |
-
-```powershell
-.\PsFtpTool.ps1 -CommandName sample-ftp
-```
-
-### プロファイル名の付け方
-
-| 種類 | 命名例 | どこに書くか |
-|------|--------|--------------|
-| 同梱サンプル | `ftp-sample`, `ftps-sample` | `psftptool-config.json`（初期状態） |
-| 現場の環境 | `ftp-dev`, `ftp-stg`, `ftp-prod` | `psftptool-config.json`（現場で追加） |
-
-サンプルは **用途名（`*-sample`）**、本番運用は **環境名（`*-dev` / `*-stg` / `*-prod`）** で揃えます。  
-環境別の書き方は `config\example\psftptool-config.reference.json` を参照してください。
-
-### プロファイル設定の対応表（同梱サンプル）
-
-| プロファイル名 | protocol | 主な設定 |
-|----------------|----------|----------|
-| `ftp-sample` | `ftp` | `passwordEnv` |
-| `ftps-sample` | `ftps` | `passwordEnv` + `tls.mode` |
-| `sftp-password-sample` | `sftp` | `passwordEnv` + `auth.type: password` |
-| `sftp-key-sample` | `sftp` | `auth.keyPath` + `auth.passphraseEnv` |
-
-詳細は `config\example\` と `commands\example\` を参照してください。
-
-## コマンドの外出し（設計）
-
-| 役割 | 場所 | 編集する内容 |
-|------|------|--------------|
-| 環境設定 | `config/psftptool-config.json` | 接続先・認証・どの .ftp を実行するか |
-| 処理の定義 | `commands/*.{ftp,ftps,sftp}` | コマンドを1行ずつ |
-| 実行入口 | `PsFtpTool.ps1` | 編集不要 |
-
-```
-config/psftptool-config.json          commands/my-job.ftp
-  profiles  ... 接続先            local / remote ブロック
-  commands  ... どの .ftp         get / move / ls ...
-
-        \                            /
-         PsFtpTool.ps1 / Invoke-FtpCommand
-```
-
-## JSON プロファイルの項目
-
-| 項目 | 必須 | 説明 |
-|------|------|------|
-| `protocol` | 推奨 | `ftp` / `ftps` / `sftp` |
-| `host` | ○ | サーバーホスト名 |
-| `username` | ○ | ログインユーザー名 |
-| `port` | — | 省略時: ftp=21, ftps=21 or 990, sftp=22 |
-| `passive` | — | FTP/FTPS のパッシブモード |
-| `passwordEnv` | 推奨 | パスワードの環境変数名 |
-| `auth.type` | SFTP | `password` または `privateKey` |
-| `auth.keyPath` | SFTP鍵 | 秘密鍵ファイルのパス |
-| `auth.passphraseEnv` | — | 鍵のパスフレーズ（環境変数） |
-| `tls.mode` | FTPS | `explicit` または `implicit` |
-
-## 新しいコマンドの追加
-
-1. `commands/my-job.ftp`（または `.ftps` / `.sftp`）を作成
-2. `config/psftptool-config.json` に登録
-3. `defaultCommand` を変更（必要なら）
-
-```json
-"commands": {
-  "my-job": {
-    "scripts": [
-      "commands/my-job.ftp"
-    ],
-    "profile": "ftp-dev"
-  }
-}
-```
-
-```
-# commands/my-job.ftp
-local
-cd ./files
-
-remote
-cd /inbox
-get *.txt
-move *.txt ./bk
-```
-
-接続・切断は `Invoke-FtpCommand` が自動で行います。
-
-## PowerShell コマンドリファレンス
-
-対話的に操作するとき、または `.ps1` から直接使うときの参照です。  
-通常の運用は `.ftp` ファイルだけで足ります。
-
-```powershell
-Import-Module .\PsFtpTool.psd1 -Force
-```
-
-### 接続・切断
-
-#### `Connect-FtpProfile`
-
-JSON プロファイルで接続します。通常はこちらを使います。
-
-| パラメータ | 必須 | 既定値 | 説明 |
-|------------|------|--------|------|
-| `-ProfileName` | — | `defaultProfile` | 接続プロファイル名 |
-| `-ConfigPath` | — | `config\psftptool-config.json` | 設定ファイルのパス |
-| `-Password` | — | — | パスワード上書き（環境変数より優先） |
-
-```powershell
-Connect-FtpProfile
-Connect-FtpProfile -ProfileName ftp-sample
-```
-
-戻り値: `SessionName`, `HostName`, `Port`, `Passive` を含むオブジェクト。
-
-#### `Connect-FtpSession`
-
-ホスト名・ユーザー名などを直接指定して接続します（JSON を使わない場合）。
-
-| パラメータ | 必須 | 既定値 | 説明 |
-|------------|------|--------|------|
-| `-HostName` | ○ | — | サーバーホスト名 |
-| `-UserName` | ○ | — | ユーザー名 |
-| `-Password` | ○ | — | パスワード（SecureString） |
-| `-Port` | — | `21` | ポート番号 |
-| `-Passive` | — | `false` | パッシブモード |
-| `-SessionName` | — | `Default` | セッション識別名 |
-
-```powershell
-$pw = Read-Host 'Password' -AsSecureString
-Connect-FtpSession -HostName ftp.example.com -UserName user -Password $pw -Passive
-```
-
-#### `Disconnect-FtpSession`
-
-接続を切断します。
-
-| パラメータ | 必須 | 既定値 | 説明 |
-|------------|------|--------|------|
-| `-SessionName` | — | `Default` | 切断するセッション名 |
-
-```powershell
-Disconnect-FtpSession
-Disconnect-FtpSession -SessionName Staging
-```
-
----
-
-### ファイル・ディレクトリ操作
-
-いずれも **接続後** に使用します。`-SessionName` で複数接続を区別できます。
-
-#### `Get-FtpChildItem`
-
-リモートディレクトリの一覧を取得します。
-
-| パラメータ | 必須 | 既定値 | 説明 |
-|------------|------|--------|------|
-| `-SessionName` | — | `Default` | セッション名 |
-| `-Path` | — | `/` | リモートフォルダパス |
-
-```powershell
-Get-FtpChildItem -Path '/inbox'
-Get-FtpChildItem -Path '/inbox' | Where-Object { $_.Name -like '*.txt' }
-```
-
-戻り値の各項目:
-
-| プロパティ | 説明 |
-|------------|------|
-| `Name` | ファイル / フォルダ名 |
-| `IsDirectory` | ディレクトリなら `$true` |
-| `Size` | ファイルサイズ（バイト） |
-| `LastModified` | 更新日時（サーバー表記） |
-| `Raw` | LIST コマンドの生テキスト |
-
-#### `Get-FtpFile`
-
-リモートファイルをローカルへダウンロードします。
-
-| パラメータ | 必須 | 既定値 | 説明 |
-|------------|------|--------|------|
-| `-RemotePath` | ○ | — | リモートファイルパス |
-| `-LocalPath` | ○ | — | ローカル保存先 |
-| `-Force` | — | `false` | 既存ファイルを上書き |
-| `-SessionName` | — | `Default` | セッション名 |
-
-```powershell
-Get-FtpFile -RemotePath '/inbox/data.txt' -LocalPath '.\data.txt'
-Get-FtpFile -RemotePath '/inbox/data.txt' -LocalPath '.\data.txt' -Force
-```
-
-ローカルの親フォルダがなければ自動作成されます。
-
-#### `Send-FtpFile`
-
-ローカルファイルをリモートへアップロードします。
-
-| パラメータ | 必須 | 既定値 | 説明 |
-|------------|------|--------|------|
-| `-LocalPath` | ○ | — | ローカルファイルパス |
-| `-RemotePath` | ○ | — | リモート保存先パス |
-| `-SessionName` | — | `Default` | セッション名 |
-
-```powershell
-Send-FtpFile -LocalPath '.\report.csv' -RemotePath '/upload/report.csv'
-```
-
-#### `Remove-FtpItem`
-
-リモートのファイルまたはディレクトリを削除します。
-
-| パラメータ | 必須 | 既定値 | 説明 |
-|------------|------|--------|------|
-| `-Path` | ○ | — | 削除対象のリモートパス |
-| `-Recurse` | — | `false` | ディレクトリを中身ごと削除 |
-| `-SessionName` | — | `Default` | セッション名 |
-
-```powershell
-Remove-FtpItem -Path '/inbox/old.txt'
-Remove-FtpItem -Path '/temp' -Recurse
-```
-
-#### `Test-FtpPath`
-
-リモートパスが存在するか確認します（`$true` / `$false`）。
-
-| パラメータ | 必須 | 既定値 | 説明 |
-|------------|------|--------|------|
-| `-Path` | — | `/` | 確認するリモートパス |
-| `-SessionName` | — | `Default` | セッション名 |
-
-```powershell
-if (Test-FtpPath -Path '/BK') { 'backup folder exists' }
-```
-
----
-
-### 設定・コマンド実行
-
-#### `Get-FtpConfig`
-
-JSON 設定ファイルの内容を読み込みます。
-
-| パラメータ | 必須 | 既定値 | 説明 |
-|------------|------|--------|------|
-| `-Path` | — | `config\psftptool-config.json` | 設定ファイルのパス |
-
-```powershell
-$config = Get-FtpConfig
-$config.Profiles.Keys          # プロファイル名一覧
-$config.Commands.Keys          # コマンド名一覧
-$config.DefaultCommand         # 既定コマンド
-```
-
-#### `Invoke-FtpCommand`
-
-config で定義した `commands\*.ftp` を実行します。接続と切断を自動で行います。
-
-| パラメータ | 必須 | 既定値 | 説明 |
-|------------|------|--------|------|
-| `-CommandName` | — | `defaultCommand` | 実行するコマンド名 |
-| `-ConfigPath` | — | `config\psftptool-config.json` | 設定ファイルのパス |
-| `-Password` | — | — | パスワード上書き |
-
-```powershell
-Invoke-FtpCommand
-Invoke-FtpCommand -CommandName sample-ftp
-```
-
-#### `PsFtpTool.ps1`（スクリプト入口）
-
-`Invoke-FtpCommand` のラッパーです。編集不要でそのまま実行できます。
-
-```powershell
-.\PsFtpTool.ps1
-.\PsFtpTool.ps1 -CommandName sample-ftp
-.\PsFtpTool.ps1 -CommandName sample-ftp -ConfigPath .\config\psftptool-config.json
-```
-
----
-
-### 典型的な使い方
-
-**JSON 経由（推奨）**
-
-```powershell
-.\PsFtpTool.ps1 -CommandName sample-ftp
-```
-
-**対話的に操作**
-
-```powershell
-Import-Module .\PsFtpTool.psd1 -Force
-Connect-FtpProfile -ProfileName ftp-sample
-
-Get-FtpChildItem -Path '/'
-Get-FtpFile -RemotePath '/inbox/a.txt' -LocalPath '.\a.txt'
-Send-FtpFile -LocalPath '.\b.txt' -RemotePath '/upload/b.txt'
-
-Disconnect-FtpSession
-```
-
-**コマンドファイル**
-
-```
-# commands/my-job.ftp
-local
-cd ./files
-
-remote
-cd /inbox
-get *.txt
-move *.txt ./bk
-```
-
----
-
-### 標準 FTP コマンドとの対応
-
-| .ftp コマンド | FTP プロトコル |
-|---------------|----------------|
-| `remote` / `cd /path` | `CWD` |
-| `ls` | `LIST` |
-| `get` | `RETR` |
-| `put` | `STOR` |
-| `mv` | `RNFR` / `RNTO` |
-| `rm` | `DELE` |
-
-| PowerShell コマンド | FTP プロトコル |
-|---------------------|----------------|
-| `Connect-FtpSession` | `USER` / `PASS` |
-| `Get-FtpChildItem` | `CWD` + `LIST` |
-| `Get-FtpFile` | `RETR` |
-| `Send-FtpFile` | `STOR` |
-| `Move-FtpItem` | `RNFR` / `RNTO` |
-| `Remove-FtpItem`（ファイル） | `DELE` |
-| `Disconnect-FtpSession` | `QUIT` |
-
-## ファイル構成
-
-```
-PsFtpTool/
-  PsFtpTool.ps1
-  config/
-    psftptool-config.json          # 本番用（編集する）
-    example/
-      psftptool-config.reference.json
-  commands/
-    my-job.ftp                # 本番コマンド（ここに置く）
-    example/
-      sample-ftp.ftp          # 参考サンプル
-      sample-ftps.ftps
-      sample-sftp-password.sftp
-      sample-sftp-key.sftp
-  Private/
-    FtpClient.ps1
-    ConfigLoader.ps1
-    FtpScript.ps1
-    Logger.ps1
-  logs/
-    psftptool.log
-  PsFtpTool.psm1
-  PsFtpTool.psd1
-  .gitignore
-  .github/
-    workflows/
-      ci.yml
-```
-
-## GitHub
-
-リポジトリ: **https://github.com/ka-Boss/PsFtpTool**
-
-リポジトリは GitHub 連携を想定しています。push 時に **Windows PowerShell 5.1 / PowerShell 7** でモジュール読込を検証する CI を同梱しています（`.github/workflows/ci.yml`）。
-
-### 初回セットアップ
-
-```powershell
-cd D:\DEV\Code\sample\PsFtpTool
-git add .
-git commit -m "Initial commit: PsFtpTool v0.9.0"
-```
-
-GitHub で空リポジトリを作成したあと:
-
-```powershell
-git branch -M main
-git remote add origin https://github.com/ka-Boss/PsFtpTool.git
-git push -u origin main
-```
-
-### リリース
-
-バージョンは `PsFtpTool.psd1` の `ModuleVersion` と README 冒頭で揃えます。公開時は Git タグを付けます。
-
-```powershell
-git tag v0.9.0
-git push origin v0.9.0
-```
-
-GitHub の **Releases** から `v0.9.0` タグでリリースを作成し、フォルダを zip で添付すると配布しやすいです。
+FTP 処理と取り込みは別スクリプトに分け、呼び出し元で `$LASTEXITCODE` を見て制御します。
 
 ## 制限事項
 
-- **接続が動くのは FTP（平文）のみ** です
-- FTPS / SFTP は設定とコマンドのサンプルを同梱（接続実装は今後）
-- `mv` はサーバー内移動（RNFR/RNTO）です
-- 現場運用は **PowerShell 5.x 推奨**。PowerShell 7.x でも同じ手順で実行できます
+- `move` / `mv` はリモート上の移動（FTP/FTPS は RNFR/RNTO、SFTP は rename）
+- FTPS の暗黙 TLS（implicit）は `tls.mode: implicit` とポート 990 で指定
+- SFTP 秘密鍵は OpenSSH 形式（`.pem` 等）を想定
+
+## 利用ライブラリ
+
+SFTP 接続に [SSH.NET](https://github.com/sshnet/SSH.NET) および依存ライブラリを使用しています。  
+事前準備のとおり `Private\lib\` に DLL を同梱しています（インストール不要で使うため）。FTP / FTPS は追加ライブラリ不要です。
+
+同梱ライブラリの著作権・ライセンスは [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) を参照してください。
+
+## ライセンス
+
+PsFtpTool 本体は [MIT License](LICENSE) です（商用・改変・再配布可。著作権表示とライセンス文の保持が条件）。  
+利用ライブラリのライセンスは上記 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) に記載しています。

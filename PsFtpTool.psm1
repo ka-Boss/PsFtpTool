@@ -12,7 +12,9 @@
     4. ログ出力と終了コード（0=正常, 1=0件, -1=エラー）
 
     実装の詳細は Private\ 配下に分離しています。
-      FtpClient.ps1   … .NET による FTP 通信
+      FtpClient.ps1    … .NET による FTP 通信
+      FtpsClient.ps1   … FTPS（TLS）通信
+      SftpClient.ps1   … SFTP（SSH.NET）通信
       ConfigLoader.ps1 … JSON 設定の読み込み
       Logger.ps1      … ログ・終了コード
       FtpScript.ps1   … コマンドファイル（.ftp 等）の DSL 解釈
@@ -32,6 +34,10 @@ $script:FtpSessions = @{}
 
 # Private スクリプトをドットソース（モジュール内部関数として読み込む）
 . (Join-Path $script:ModuleRoot 'Private\FtpClient.ps1')
+. (Join-Path $script:ModuleRoot 'Private\FtpsClient.ps1')
+. (Join-Path $script:ModuleRoot 'Private\SftpClient.Assembly.ps1')
+Initialize-SshNetAssembly
+. (Join-Path $script:ModuleRoot 'Private\SftpClient.ps1')
 . (Join-Path $script:ModuleRoot 'Private\ConfigLoader.ps1')
 . (Join-Path $script:ModuleRoot 'Private\Logger.ps1')
 
@@ -97,6 +103,110 @@ function Get-FtpClient {
     }
 
     return $script:FtpSessions[$SessionName]
+}
+
+function Connect-FtpsSession {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$HostName,
+
+        [Parameter(Mandatory)]
+        [string]$UserName,
+
+        [Parameter(Mandatory)]
+        [securestring]$Password,
+
+        [int]$Port = 21,
+
+        [switch]$Passive,
+
+        [string]$TlsMode = 'explicit',
+
+        [bool]$ValidateCertificate = $true,
+
+        [string]$SessionName = 'Default'
+    )
+
+    $plainPassword = ConvertFrom-FtpSecureStringToPlain -SecureString $Password
+
+    $client = [FtpsClient]::new(
+        $HostName,
+        $Port,
+        $UserName,
+        $plainPassword,
+        [bool]$Passive,
+        $TlsMode,
+        $ValidateCertificate
+    )
+    $client.Connect()
+
+    $script:FtpSessions[$SessionName] = $client
+    Write-FtpLog -Level INFO -Message "Connected FTPS session '$SessionName' to ${HostName}:${Port} (tls=$TlsMode, passive=$([bool]$Passive))"
+
+    return [PSCustomObject]@{
+        SessionName = $SessionName
+        HostName    = $HostName
+        Port        = $Port
+        Passive     = [bool]$Passive
+        Protocol    = 'ftps'
+    }
+}
+
+function Connect-SftpSession {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$HostName,
+
+        [Parameter(Mandatory)]
+        [string]$UserName,
+
+        [securestring]$Password,
+
+        [int]$Port = 22,
+
+        [string]$AuthType = 'password',
+
+        [string]$PrivateKeyPath,
+
+        [securestring]$PrivateKeyPassphrase,
+
+        [string]$SessionName = 'Default'
+    )
+
+    $plainPassword = $null
+    $resolvedKeyPath = $null
+    if ($AuthType -eq 'password') {
+        if (-not $Password) {
+            throw 'SFTP password authentication requires a password.'
+        }
+        $plainPassword = ConvertFrom-FtpSecureStringToPlain -SecureString $Password
+    }
+    elseif ($AuthType -eq 'privatekey') {
+        $resolvedKeyPath = Resolve-SftpPrivateKeyPath -PrivateKeyPath $PrivateKeyPath
+    }
+
+    $client = [SftpClientWrapper]::new(
+        $HostName,
+        $Port,
+        $UserName,
+        $plainPassword,
+        $resolvedKeyPath,
+        $PrivateKeyPassphrase
+    )
+    $client.Connect()
+
+    $script:FtpSessions[$SessionName] = $client
+    Write-FtpLog -Level INFO -Message "Connected SFTP session '$SessionName' to ${HostName}:${Port} (auth=$AuthType)"
+
+    return [PSCustomObject]@{
+        SessionName = $SessionName
+        HostName    = $HostName
+        Port        = $Port
+        Protocol    = 'sftp'
+        AuthType    = $AuthType
+    }
 }
 
 function Get-FtpSessionName {
@@ -376,25 +486,26 @@ function Connect-FtpProfile {
                 -SessionName $resolved.SessionName
         }
         'ftps' {
-            throw @"
-FTPS connection is not implemented yet (profile: '$ProfileName').
-Config and command samples are ready. See:
-  commands/example/sample-ftps.ftps
-  config/example/psftptool-config.reference.json
-"@
+            return Connect-FtpsSession `
+                -HostName $resolved.HostName `
+                -UserName $resolved.UserName `
+                -Password $resolved.Password `
+                -Port $resolved.Port `
+                -Passive:$resolved.Passive `
+                -TlsMode $resolved.TlsMode `
+                -ValidateCertificate $resolved.ValidateCertificate `
+                -SessionName $resolved.SessionName
         }
         'sftp' {
-            $hint = if ($resolved.AuthType -eq 'privatekey') {
-                'commands/example/sample-sftp-key.sftp'
-            } else {
-                'commands/example/sample-sftp-password.sftp'
-            }
-            throw @"
-SFTP connection is not implemented yet (profile: '$ProfileName').
-Config and command samples are ready. See:
-  $hint
-  config/example/psftptool-config.reference.json
-"@
+            return Connect-SftpSession `
+                -HostName $resolved.HostName `
+                -UserName $resolved.UserName `
+                -Password $resolved.Password `
+                -Port $resolved.Port `
+                -AuthType $resolved.AuthType `
+                -PrivateKeyPath $resolved.PrivateKeyPath `
+                -PrivateKeyPassphrase $resolved.PrivateKeyPassphrase `
+                -SessionName $resolved.SessionName
         }
         default {
             throw "Unsupported protocol '$($resolved.Protocol)' for profile '$ProfileName'."
